@@ -145,6 +145,18 @@ final class SessionTerminalTests: XCTestCase {
         XCTAssertTrue(t.written.hasSuffix("\u{1b}[?997;2n"))
     }
 
+    func testOscColourQueriesAreAnsweredThroughTheTransport() {
+        let t = FakeTransport()
+        let terminal = SessionTerminal(transport: t, config: SessionTerminal.Config())
+        t.emit("\u{1b}]10;?\u{7}")
+        spin(until: { t.written.contains("rgb:") }, timeout: 2)
+        XCTAssertEqual(t.written, "\u{1b}]10;rgb:e9e9/ebeb/ebeb\u{1b}\\")
+        terminal.applyBackground(0xFFFFFF, light: true)
+        t.emit("\u{1b}]11;?\u{1b}\\")
+        spin(until: { t.written.contains("11;rgb") }, timeout: 2)
+        XCTAssertTrue(t.written.hasSuffix("\u{1b}]11;rgb:ffff/ffff/ffff\u{1b}\\"))
+    }
+
     func testSettingsApplyLive() {
         let t = FakeTransport()
         let terminal = SessionTerminal(transport: t, config: SessionTerminal.Config(fontSize: 99))

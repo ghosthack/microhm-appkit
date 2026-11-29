@@ -280,6 +280,20 @@ final class TerminalViewTests: XCTestCase {
         XCTAssertEqual(out.drain(), C + "?997;2n")
     }
 
+    func testAnswersOscColourQueriesWithTheThemeDefaults() {
+        feed(E + "]10;?" + E + "\\" + E + "]11;?\u{7}")
+        XCTAssertEqual(out.drain(),
+                       E + "]10;rgb:e9e9/ebeb/ebeb" + E + "\\" + E + "]11;rgb:1010/1010/1010" + E + "\\")
+        view.setTheme(background: nil, light: true)
+        feed(E + "]10;?" + E + "\\" + E + "]11;?" + E + "\\")
+        XCTAssertEqual(out.drain(),
+                       E + "]10;rgb:0000/0000/0000" + E + "\\" + E + "]11;rgb:e9e9/ebeb/ebeb" + E + "\\")
+        view.setPalette(AnsiPalettes.forSetting(.xterm))
+        feed(E + "]10;?" + E + "\\" + E + "]11;?" + E + "\\")
+        XCTAssertEqual(out.drain(),
+                       E + "]10;rgb:0000/0000/0000" + E + "\\" + E + "]11;rgb:ffff/ffff/ffff" + E + "\\")
+    }
+
     private func key(_ code: UInt16, _ chars: String, _ ignoring: String, _ flags: NSEvent.ModifierFlags = []) -> NSEvent {
         return NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
                                 windowNumber: window.windowNumber, context: nil, characters: chars,

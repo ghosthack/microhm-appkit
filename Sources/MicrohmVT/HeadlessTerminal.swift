@@ -10,8 +10,9 @@
  *
  * Replies (DA1, DA2, DSR 5/6) go to the `Replies` closure — the session's PTY writer queue — in
  * the emulator's `.basic` scope, which answers exactly the queries `QueryFilter` strips from
- * the client stream. The colour-scheme report `CSI ?997;…n` is never produced (only a client
- * knows its theme), and XTWINOPS resize requests from the program (`CSI 8;h;w t`) are ignored.
+ * the client stream. The colour-scheme report `CSI ?997;…n` and OSC 10/11 colour queries are
+ * never produced (only a client knows its theme); those queries pass through `QueryFilter`
+ * to clients. XTWINOPS resize requests from the program (`CSI 8;h;w t`) are ignored.
  * A `ModeTracker` sees every token too, for the OSC 7 / OSC 9;9 working directory.
  */
 public final class HeadlessTerminal: @unchecked Sendable {

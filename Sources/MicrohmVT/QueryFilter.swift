@@ -20,9 +20,10 @@
  *    filter.
  *  - `CSI ? 996 n` — colour-scheme preference: **passed through**; only a client knows its
  *    theme, and the server never answers it.
- *  - OSC 10/11 `?`, DECRQM, XTVERSION, kitty keyboard, XTGETTCAP (which the server also
- *    answers "invalid", as before), everything else: passed through, so behaviour matches a
- *    direct attach.
+ *  - OSC 10/11 `?` — passed through; a client whose theme is set answers them (see
+ *    `TerminalEmulator.setOscColors`), the server itself never does.
+ *  - DECRQM, XTVERSION, kitty keyboard, XTGETTCAP (which the server also answers "invalid",
+ *    as before), everything else: passed through, so behaviour matches a direct attach.
  *
  * Keep this and the emulator's basic reply scope in lock-step (TerminalEmulatorTest checks
  * it): a query the emulator answers but this filter forwards is a duplicate-reply bug; a query

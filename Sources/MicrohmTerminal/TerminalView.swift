@@ -218,6 +218,7 @@ public final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation
             self?.output.write(reply)
         }, .client)
         emulator.setColorScheme(light ? .light : .dark)
+        pushOscColors()
         emulator.setListener(listener)
         wantsLayer = true
         layerContentsRedrawPolicy = .onSetNeedsDisplay
@@ -282,14 +283,21 @@ public final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation
     public func setTheme(background: Int?, light: Bool) {
         colors.setTheme(background, light)
         emulator.setColorScheme(light ? .light : .dark)
+        pushOscColors()
         viewStamp += 1
         needsDisplay = true
     }
 
     public func setPalette(_ palette: [Int]) {
         colors.setPalette(palette)
+        pushOscColors()
         viewStamp += 1
         needsDisplay = true
+    }
+
+    /// Reports the theme's default colours for OSC 10/11 queries (codex shades its logo by them).
+    private func pushOscColors() {
+        emulator.setOscColors(colors.defaultForeground, colors.defaultBackground)
     }
 
     public var defaultBackground: NSColor {
