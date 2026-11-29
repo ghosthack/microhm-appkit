@@ -38,7 +38,10 @@ import Foundation
  * The colour-scheme query `CSI ? 996 n` is answered (`CSI ? 997 ; 1 n` dark, `; 2 n` light)
  * in every scope, but only once `setColorScheme` has been given a scheme — only a client knows
  * its theme, so the daemon never sets one. While the program has DECSET 2031 on, a scheme
- * change is also reported unsolicited. Nothing answers OSC colour queries.
+ * change is also reported unsolicited. The foreground/background queries `OSC 10 ; ?` and
+ * `OSC 11 ; ?` work the same way once `setOscColors` has been given the theme's colours
+ * (answered in xterm's `rgb:RRRR/GGGG/BBBB` form); without them a program that shades itself
+ * to the background (codex's logo) falls back to dim text. Nothing answers any other OSC query.
  */
 public final class TerminalEmulator: @unchecked Sendable {
 
@@ -48,7 +51,7 @@ public final class TerminalEmulator: @unchecked Sendable {
     /** Which queries are answered; see the class documentation. */
     public enum ReplyScope: Sendable {
         case basic, full
-        /** Nothing but the colour-scheme report (see `setColorScheme`). */
+        /** Colour-scheme (`setColorScheme`) and OSC 10/11 (`setOscColors`) only. */
         case client
     }
 
@@ -204,6 +207,9 @@ public final class TerminalEmulator: @unchecked Sendable {
     private var _synchronizedOutput = false
     private var _colorSchemeUpdates = false
     private var _colorScheme: ColorScheme?
+    /** `0xRRGGBB` OSC 10/11 answers; nil until `setOscColors` (unanswered). */
+    private var _oscForeground: Int?
+    private var _oscBackground: Int?
     private var _mouseTracking = MouseTracking.none
     private var _mouseEncoding = MouseEncoding.default
     /** The kitty flags stack; the top is the last element. */
@@ -291,6 +297,28 @@ public final class TerminalEmulator: @unchecked Sendable {
 
     private static func colorSchemeReport(_ scheme: ColorScheme) -> [UInt8] {
         return Array("\u{1b}[?997;\(scheme.report)n".utf8)
+    }
+
+    /**
+     * The theme's default foreground/background `0xRRGGBB` that `OSC 10 ; ?` and
+     * `OSC 11 ; ?` are answered with, in every scope. Unset (the default) leaves them
+     * unanswered — only a client knows its theme, so the daemon never sets these, and the
+     * queries reach the client (see `QueryFilter`).
+     */
+    public func setOscColors(_ foreground: Int, _ background: Int) {
+        mutex.lock()
+        defer { mutex.unlock() }
+        _oscForeground = foreground & 0xFFFFFF
+        _oscBackground = background & 0xFFFFFF
+    }
+
+    private static func oscColorReport(_ ps: Int, _ rgb: Int) -> [UInt8] {
+        return Array("\u{1b}]\(ps);rgb:\(hex16((rgb >> 16) & 0xFF))/\(hex16((rgb >> 8) & 0xFF))/\(hex16(rgb & 0xFF))\u{1b}\\".utf8)
+    }
+
+    /** An 8-bit channel in xterm's 4-digit form (`0xAB` → `"abab"`). */
+    private static func hex16(_ value: Int) -> String {
+        return String(format: "%04x", (value << 8) | value)
     }
 
     /** Sets the (single) listener; nil removes it. Held strongly, as in Java. */
@@ -1915,8 +1943,14 @@ public final class TerminalEmulator: @unchecked Sendable {
             let text = String(decoding: UnsafeBufferPointer(start: b + i + 1, count: end - i - 1), as: UTF8.self)
             setTitle(TerminalEmulator.truncateUtf16(text, TerminalEmulator.MAX_TITLE_LENGTH))
         }
-        // 4, 7, 8, 10–12, 52, 104, 110–112, 133, …: parsed and ignored here (the session
-        // tracks OSC 7 through ModeTracker; nothing is answered).
+        if (ps == 10 || ps == 11) && replySink != nil && i < end {
+            let color = ps == 10 ? _oscForeground : _oscBackground
+            if let color = color, end - i == 2 && b[i + 1] == UInt8(ascii: "?") {
+                pendingReplies.append(TerminalEmulator.oscColorReport(ps, color))
+            }
+        }
+        // 4, 7, 8, 12, 52, 104, 110–112, 133, … and OSC 10/11 sets: parsed and ignored here
+        // (the session tracks OSC 7 through ModeTracker; only OSC 10/11 queries are answered).
     }
 
     /** Java's `substring(0, max)` on a string longer than `max` UTF-16 units. */

@@ -754,15 +754,40 @@ final class TerminalEmulatorReplyTests: XCTestCase {
         XCTAssertEqual(2, t.replies.count)
     }
 
-    func testClientScopeAnswersOnlyTheColourScheme() {
+    func testClientScopeAnswersOnlyClientKnownQueries() {
         var replies: [String] = []
         let e = TerminalEmulator(10, 3, 0)
         e.setReplies({ replies.append(String(decoding: $0, as: UTF8.self)) }, .client)
         e.setColorScheme(.light)
+        e.setOscColors(0xE9EBEB, 0x000000)
         let all = C + "c" + C + ">c" + C + "5n" + C + "6n" + C + "?6n" + C + "?1$p" + C + ">q" + C + "?u"
-            + E + "P+q544e" + E + "\\" + C + "?996n"
+            + E + "P+q544e" + E + "\\" + C + "?996n" + E + "]10;?" + E + "\\" + E + "]11;?\u{7}"
         e.feed(bytes(all))
-        XCTAssertEqual([C + "?997;2n"], replies)
+        XCTAssertEqual([C + "?997;2n", E + "]10;rgb:e9e9/ebeb/ebeb" + E + "\\",
+                       E + "]11;rgb:0000/0000/0000" + E + "\\"], replies)
+    }
+
+    func testOscColourQueriesAreNotAnsweredUntilColoursAreSet() {
+        let t = term(10, 3)
+        t.feed(E + "]10;?\u{7}" + E + "]11;?" + E + "\\")
+        XCTAssertTrue(t.replies.isEmpty)
+    }
+
+    func testOscColourQueriesAreAnsweredOnceColoursAreSet() {
+        let t = term(10, 3)
+        t.e.setOscColors(0xE9EBEB, 0x101010)
+        t.feed(E + "]10;?\u{7}")
+        t.feed(E + "]11;?" + E + "\\")
+        XCTAssertEqual([E + "]10;rgb:e9e9/ebeb/ebeb" + E + "\\",
+                       E + "]11;rgb:1010/1010/1010" + E + "\\"], t.replies)
+    }
+
+    func testOscColourSetsAndOtherQueriesAreIgnored() {
+        let t = term(10, 3)
+        t.e.setOscColors(0xFFFFFF, 0x000000)
+        t.feed(E + "]10;red" + E + "\\" + E + "]11;#123456\u{7}" + E + "]4;1;?" + E + "\\"
+            + E + "]10" + E + "\\" + E + "]12;?" + E + "\\" + E + "]10;??" + E + "\\")
+        XCTAssertTrue(t.replies.isEmpty)
     }
 
     func testSchemeChangesAreReportedWhileMode2031IsOn() {

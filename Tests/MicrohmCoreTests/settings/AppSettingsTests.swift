@@ -34,6 +34,20 @@ final class AppSettingsTests: XCTestCase {
         XCTAssertFalse(AppSettings.toolbarLabels())
     }
 
+    func testMacPermissionsReviewPersistsPerVersionAlongsideExistingSettings() throws {
+        try settings("toolbar.labels=off\n")
+        XCTAssertFalse(AppSettings.macPermissionsReviewed("1.2.0"))
+
+        AppSettings.saveMacPermissionsReviewed("1.2.0")
+        XCTAssertTrue(AppSettings.macPermissionsReviewed("1.2.0"))
+        XCTAssertFalse(AppSettings.macPermissionsReviewed("1.3.0"))
+
+        AppSettings.saveMacPermissionsReviewed("1.3.0")
+        XCTAssertTrue(AppSettings.macPermissionsReviewed("1.2.0"))
+        XCTAssertTrue(AppSettings.macPermissionsReviewed("1.3.0"))
+        XCTAssertFalse(AppSettings.toolbarLabels())
+    }
+
     func testConcurrentSavesOfDifferentKeysNeitherLoseAChangeNorLeaveTempFiles() throws {
         for round in 0..<50 {
             try settings("")

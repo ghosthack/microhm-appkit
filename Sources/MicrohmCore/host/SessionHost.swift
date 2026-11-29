@@ -27,6 +27,26 @@ public protocol SessionHost: StatusSessionHost {
     /// Opens a live connection at the given size. May block (daemon connect) and is
     /// therefore never called on the main thread.
     func attach(_ session: String, _ columns: Int, _ rows: Int) throws -> SessionConnection
+
+    /// Streams every session's OSC title as the program in it sets it, frame by frame: a
+    /// spinner a harness animates in its title arrives as each frame it writes.
+    /// `onTitle` gets `(sessionName, title)` on a background thread. Nil when this
+    /// host cannot stream titles (callers fall back to `capture`'s title); throws
+    /// `SessionHostException` when it could but the stream would not open now (no
+    /// server, or one too old to watch).
+    func watchTitles(_ onTitle: @escaping (String, String) -> Void) throws -> TitleWatch?
+}
+
+public extension SessionHost {
+    func watchTitles(_ onTitle: @escaping (String, String) -> Void) throws -> TitleWatch? { nil }
+}
+
+/// An open title stream from `SessionHost.watchTitles`.
+public protocol TitleWatch: AnyObject {
+    /// False once the stream has ended (the daemon went away or dropped it).
+    var isOpen: Bool { get }
+
+    func close()
 }
 
 /// A live, bidirectional byte stream plus resize, attached to one session on the

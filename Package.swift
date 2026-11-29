@@ -31,5 +31,6 @@ let package = Package(
         .testTarget(name: "MicrohmMuxTests", dependencies: ["MicrohmMux"], swiftSettings: v5),
         .testTarget(name: "MicrohmCoreTests", dependencies: ["MicrohmCore"], swiftSettings: v5),
         .testTarget(name: "MicrohmTerminalTests", dependencies: ["MicrohmTerminal"], swiftSettings: v5),
+        .testTarget(name: "MicrohmAppTests", dependencies: ["MicrohmApp", "MicrohmCore"], swiftSettings: v5),
     ]
 )

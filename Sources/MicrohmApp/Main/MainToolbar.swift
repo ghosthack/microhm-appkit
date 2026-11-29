@@ -3,8 +3,8 @@ import MicrohmCore
 
 /// The window's unified toolbar (Java's control row): the sidebar toggle, the create
 /// actions, the optional paging, stop-ladder and batch groups, and on the trailing side
-/// usage, settings and the light/dark switch. Settings → Toolbar picks labels and groups;
-/// a change rebuilds the toolbar.
+/// usage, access, settings and the light/dark switch. Settings → Toolbar picks labels
+/// and groups; a change rebuilds the toolbar.
 final class MainToolbar: NSObject, NSToolbarDelegate {
 
     private enum Item {
@@ -21,6 +21,7 @@ final class MainToolbar: NSObject, NSToolbarDelegate {
         static let batchClose = NSToolbarItem.Identifier("microhm.batchClose")
         static let removeDead = NSToolbarItem.Identifier("microhm.removeDead")
         static let usage = NSToolbarItem.Identifier("microhm.usage")
+        static let access = NSToolbarItem.Identifier("microhm.access")
         static let settings = NSToolbarItem.Identifier("microhm.settings")
         static let theme = NSToolbarItem.Identifier("microhm.theme")
     }
@@ -40,13 +41,14 @@ final class MainToolbar: NSObject, NSToolbarDelegate {
             paging: ("Scroll", [Item.pageUp, Item.pageDown]),
             stop: ("Stop", [Item.detach, Item.close, Item.kill, Item.closeAll]),
             batch: ("Batch", [Item.batchClose, Item.removeDead]),
-            app: ("App", [Item.usage, Item.settings, Item.theme]),
+            app: ("App", [Item.usage, Item.access, Item.settings, Item.theme]),
         ]
     }
 
     let toolbar: NSToolbar
     private weak var owner: MainWindowController?
     private var themeItem: NSToolbarItem?
+    private var accessItem: NSToolbarItem?
 
     init(owner: MainWindowController) {
         self.owner = owner
@@ -68,6 +70,14 @@ final class MainToolbar: NSObject, NSToolbarDelegate {
         themeItem.image = HarnessIcons.symbol(dark ? "sun.max" : "moon", dark ? "Light" : "Dark")
         themeItem.label = dark ? "Light" : "Dark"
         themeItem.toolTip = dark ? "Switch to the light appearance" : "Switch to the dark appearance"
+    }
+
+    /// The Access shield is filled until this version's permissions are reviewed.
+    func updateAccessItem() {
+        guard let accessItem, let owner else { return }
+        let pending = owner.permissionsReviewPending
+        accessItem.image = HarnessIcons.symbol(pending ? "shield.fill" : "shield", "Access")
+        accessItem.toolTip = pending ? "Review macOS permissions for this version" : "macOS Permissions"
     }
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
@@ -140,6 +150,12 @@ final class MainToolbar: NSObject, NSToolbarDelegate {
         case Item.usage:
             return item(id, "Usage", "gauge.with.dots.needle.50percent", "Show harness usage and limits",
                         #selector(MainWindowController.showUsage(_:)))
+        case Item.access:
+            let item = item(id, "Access", "shield", "macOS Permissions",
+                            #selector(MainWindowController.openMacPermissions(_:)))
+            accessItem = item
+            updateAccessItem()
+            return item
         case Item.settings:
             return item(id, "Settings", "gearshape", "Settings (⌘,)", #selector(MainWindowController.openSettings(_:)))
         case Item.theme:

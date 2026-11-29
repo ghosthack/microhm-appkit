@@ -114,6 +114,22 @@ public final class SessionServerHost: SessionHost, DirectSessionStarter, @unchec
         SessionServerConnection(try call { try daemonClient.attach(session, columns: columns, rows: rows) })
     }
 
+    /// The daemon's event stream for every session (later ones too), filtered to its
+    /// `title` events. The quiet period only paces `quiet` events, which this
+    /// ignores, so it is set long to keep them rare.
+    public func watchTitles(_ onTitle: @escaping (String, String) -> Void) throws -> TitleWatch? {
+        let watch = try call {
+            try daemonClient.watch(names: nil, quietMs: SessionServerHost.titleWatchQuietMs) { event in
+                if event.type == MuxProtocol.EVENT_TITLE {
+                    onTitle(event.name, event.title ?? "")
+                }
+            }
+        }
+        return DelegatedTitleWatch(watch)
+    }
+
+    private static let titleWatchQuietMs: Int64 = 60_000
+
     /// One daemon request, with its failure translated for the seam: same message, the
     /// daemon's error kept as the cause.
     private func call<T>(_ request: () throws -> T) throws -> T {
@@ -126,5 +142,20 @@ public final class SessionServerHost: SessionHost, DirectSessionStarter, @unchec
 
     private func run(_ request: () throws -> Void) throws {
         try call(request)
+    }
+}
+
+/// `TitleWatch` over a mux event-stream `Watch`.
+private final class DelegatedTitleWatch: TitleWatch {
+    private let watch: SessionServerClient.Watch
+
+    init(_ watch: SessionServerClient.Watch) {
+        self.watch = watch
+    }
+
+    var isOpen: Bool { watch.isOpen }
+
+    func close() {
+        watch.close()
     }
 }

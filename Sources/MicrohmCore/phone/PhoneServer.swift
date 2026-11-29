@@ -33,6 +33,9 @@ public final class PhoneServer: @unchecked Sendable {
     static let COOKIE = "mhm_phone"
     static let WEB_DIR_ENV = "MICROHM_WEB_DIR"
     static let MAX_BODY = 64 * 1024
+    /// At most this much of a refused upload is read and dropped before its 413
+    /// (see `HttpExchange.readBody`). Java's `DISCARD_LIMIT`.
+    static let DISCARD_LIMIT = 2 * PhoneUploads.maxBytes
     private static let TOOLS: Set<String> = ["send", "keys", "spawn"]
     static let MIN_COLUMNS = 20
     static let MAX_COLUMNS = 400
@@ -668,7 +671,8 @@ public final class PhoneServer: @unchecked Sendable {
     /// in the message. `?session=` puts it in that session's project (`.microhm/uploads`);
     /// `?name=` is the file's own name, kept for its extension and as a hint.
     private func upload(_ ex: HttpExchange) throws {
-        guard let body = try ex.readBody(limit: PhoneUploads.maxBytes) else {
+        guard let body = try ex.readBody(limit: PhoneUploads.maxBytes,
+                                         drainLimit: Int64(PhoneServer.DISCARD_LIMIT)) else {
             try sendError(ex, 413, PhoneUploads.tooLargeMessage)
             return
         }

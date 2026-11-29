@@ -25,6 +25,16 @@ final class SidebarEntry {
     /// mid-redraw must not make the name flicker off.
     private(set) var paneTitle = ""
 
+    /// The live status mark the harness leads its title with (`✳`, a braille or
+    /// half-circle spinner frame, …), exactly as last written; empty when it writes none.
+    /// Shown before the name but never part of it, so a new frame repaints the row
+    /// without renaming it or moving it in a name sort.
+    private(set) var titleMark = ""
+
+    /// Whether a title has arrived from the live stream: from then on the stream owns
+    /// the mark, and the poll (a sample a few seconds old) only keeps the name fresh.
+    private var liveTitleSeen = false
+
     private init(_ status: Status, _ entry: SessionEntry) {
         self.status = status
         self.sessionEntry = entry
@@ -38,25 +48,110 @@ final class SidebarEntry {
         self.stateReason = reason
     }
 
+    /// A title the status poll sampled. Updates the name; updates the mark only until
+    /// the live stream has delivered one, since its frames are newer than any sample.
     func setPaneTitle(_ title: String?) {
-        let name = SidebarEntry.withoutStatusGlyph(title ?? "")
-        if !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            paneTitle = name
+        guard let title, !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return
+        }
+        let parts = TitleParts.of(title)
+        if !parts.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            paneTitle = parts.name
+        }
+        if !liveTitleSeen {
+            titleMark = parts.mark
         }
     }
 
-    private static let statusGlyph = try? NSRegularExpression(
-        pattern: "^\\s*[\\x{2800}-\\x{28FF}\\x{2722}-\\x{273D}\\x{00B7}\\x{2022}\\x{25CF}]+(\\s+|$)")
+    /// A title as the harness just wrote it (the live stream). The mark follows it frame
+    /// for frame, cleared when the harness stops writing one. The name follows too,
+    /// except for Codex, whose name is its saved chat name (the poll resolves it) rather
+    /// than its title. A title with no name in it keeps the previous name.
+    func setLiveTitle(_ title: String?) {
+        liveTitleSeen = true
+        let parts = TitleParts.of(title ?? "")
+        titleMark = parts.mark
+        if !parts.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && harnessType != .codex {
+            paneTitle = parts.name
+        }
+    }
 
-    /// Harnesses prefix their terminal title with a live status mark: Claude Code's `✳`
-    /// when idle, a braille spinner frame while working. The row already shows status in
-    /// its badge, and a mark that changes every frame would make the name (and a name
-    /// sort) flicker, so it is dropped from the name.
-    static func withoutStatusGlyph(_ title: String) -> String {
-        guard let regex = statusGlyph else { return title.trimmingCharacters(in: .whitespaces) }
-        let range = NSRange(title.startIndex..., in: title)
-        let stripped = regex.stringByReplacingMatches(in: title, range: range, withTemplate: "")
-        return stripped.trimmingCharacters(in: .whitespacesAndNewlines)
+    /// Takes over `previous`'s title state when the sidebar is rebuilt.
+    func carryTitleFrom(_ previous: SidebarEntry) {
+        paneTitle = previous.paneTitle
+        titleMark = previous.titleMark
+        liveTitleSeen = previous.liveTitleSeen
+    }
+
+    /// A harness title split into its leading status mark and the name after it. The
+    /// mark is a run of non-ASCII symbols (Unicode `So`/`Sm`, plus `·` and `•`, which
+    /// Claude Code cycles through) ending at a space or the end of the title; joiners
+    /// and variation selectors may sit inside it so an emoji stays whole. Whatever the
+    /// harness's spinner glyphs are, they need no listing here. Anything else (no mark,
+    /// or symbols glued to a word) is all name.
+    struct TitleParts {
+        let mark: String
+        let name: String
+
+        static func of(_ title: String) -> TitleParts {
+            let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
+            var i = t.unicodeScalars.startIndex
+            var marks = 0
+            while i < t.unicodeScalars.endIndex {
+                let cp = t.unicodeScalars[i].value
+                if isMarkSymbol(cp) {
+                    marks += 1
+                } else if marks == 0 || !isMarkJoiner(cp) {
+                    break
+                }
+                i = t.unicodeScalars.index(after: i)
+            }
+            if marks == 0 || (i < t.unicodeScalars.endIndex && !isSpace(t.unicodeScalars[i].value)) {
+                return TitleParts(mark: "", name: t)
+            }
+            return TitleParts(mark: String(t[t.startIndex..<i]),
+                              name: String(t[i...]).trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+
+        private static func isMarkSymbol(_ cp: UInt32) -> Bool {
+            if cp == 0x00B7 || cp == 0x2022 {
+                return true
+            }
+            guard cp > 0x7F, let scalar = Unicode.Scalar(cp) else {
+                return false
+            }
+            let category = scalar.properties.generalCategory
+            return category == .otherSymbol || category == .mathSymbol
+        }
+
+        private static func isMarkJoiner(_ cp: UInt32) -> Bool {
+            if cp == 0x200D {
+                return true
+            }
+            guard let scalar = Unicode.Scalar(cp) else {
+                return false
+            }
+            let category = scalar.properties.generalCategory
+            return category == .nonspacingMark || category == .enclosingMark
+        }
+
+        /// Java's `Character.isWhitespace`: ASCII blanks and separators, but no
+        /// non-breaking spaces.
+        private static func isSpace(_ cp: UInt32) -> Bool {
+            if cp == 0x09 || cp == 0x0A || cp == 0x0B || cp == 0x0C || cp == 0x0D || cp == 0x20
+                || (cp >= 0x1C && cp <= 0x1F) {
+                return true
+            }
+            guard let scalar = Unicode.Scalar(cp) else {
+                return false
+            }
+            switch scalar.properties.generalCategory {
+            case .spaceSeparator, .lineSeparator, .paragraphSeparator:
+                return cp != 0x00A0 && cp != 0x2007 && cp != 0x202F
+            default:
+                return false
+            }
+        }
     }
 
     /// The session's name as shown to the user: an explicit persisted rename, then the
@@ -71,6 +166,14 @@ final class SidebarEntry {
     /// Best name supplied by the harness/provider, before any persisted sidebar override.
     var detectedName: String { paneTitle.isEmpty ? sessionName : paneTitle }
 
+    /// The row's top line: the harness's live status mark, if any, then the session's
+    /// name.
+    var nameText: String { markedName }
+
+    /// `displayName` led by the harness's current status mark, if any: the name as
+    /// every title-showing surface presents it.
+    var markedName: String { titleMark.isEmpty ? displayName : titleMark + " " + displayName }
+
     /// Project path with the home directory abbreviated to `~`.
     var abbreviatedPath: String { SidebarEntry.abbreviate(sessionEntry.projectPath) }
 
@@ -84,7 +187,7 @@ final class SidebarEntry {
 
     /// The sidebar row's tooltip: name, session key, harness and latest status reason.
     var tooltipText: String {
-        var lines = [displayName]
+        var lines = [markedName]
         if displayName != sessionName {
             lines.append(sessionName)
         }
