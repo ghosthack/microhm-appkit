@@ -37,7 +37,7 @@ public protocol SessionHost: StatusSessionHost {
     func watchTitles(_ onTitle: @escaping (String, String) -> Void) throws -> TitleWatch?
 }
 
-extension SessionHost {
+public extension SessionHost {
     func watchTitles(_ onTitle: @escaping (String, String) -> Void) throws -> TitleWatch? { nil }
 }
 

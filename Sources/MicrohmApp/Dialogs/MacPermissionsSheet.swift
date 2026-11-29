@@ -84,8 +84,8 @@ final class MacPermissionsSheet: NSWindowController {
         let sheet = MacPermissionsSheet()
         sheet.completion = completion
         sheet.build(reviewPending: reviewPending)
-        current = sheet
         guard let window = sheet.window else { return }
+        current = sheet
         parent.beginSheet(window) { _ in
             current = nil
         }
