@@ -90,6 +90,14 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, SidebarV
     private var statusPollingEnabled = AppSettings.statusPollingEnabled()
     private var activeTabPollMode = AppSettings.activeTabPollMode()
 
+    /// The running app's version (nil outside a built app); each version highlights the
+    /// toolbar's Access until its macOS permissions are reviewed.
+    private var appVersion: String? {
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String
+    }
+
+    private(set) var permissionsReviewPending = false
+
     /// Called whenever the number of live sessions may have changed (the status item).
     var onLiveSessionsChanged: (() -> Void)?
     var onOpenSettings: (() -> Void)?
@@ -124,6 +132,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, SidebarV
 
         restoreSidebarViewSettings()
         buildContent()
+        if let version = appVersion {
+            permissionsReviewPending = !AppSettings.macPermissionsReviewed(version)
+        }
         installToolbar()
         applyAppearance()
         applySurfaces()
@@ -1477,6 +1488,18 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, SidebarV
 
     @objc func showUsage(_ sender: Any?) {
         UsageWindowController.show(initial: sidebar.selectedEntry?.harnessType ?? .claudeCode, usage: model.usage)
+    }
+
+    /// The toolbar's Access: shortcuts to the macOS settings that affect sessions and
+    /// the Phone page. Done clears the highlight for this version.
+    @objc func openMacPermissions(_ sender: Any?) {
+        guard let window else { return }
+        MacPermissionsSheet.present(on: window, reviewPending: permissionsReviewPending) { [weak self] reviewed in
+            guard let self, reviewed, let version = self.appVersion else { return }
+            self.permissionsReviewPending = false
+            self.toolbarController?.updateAccessItem()
+            self.settingsQueue.async { AppSettings.saveMacPermissionsReviewed(version) }
+        }
     }
 
     @objc func openSettings(_ sender: Any?) {

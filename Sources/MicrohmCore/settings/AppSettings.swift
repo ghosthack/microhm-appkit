@@ -168,6 +168,15 @@ public enum AppSettings {
         saveOnOff("toolbar.labels", on)
     }
 
+    /// Records which app versions the user has reviewed in the macOS permissions dialog.
+    public static func macPermissionsReviewed(_ version: String) -> Bool {
+        isExactly("mac.permissions-reviewed." + version, "true")
+    }
+
+    public static func saveMacPermissionsReviewed(_ version: String) {
+        save { $0.setProperty("mac.permissions-reviewed." + version, "true") }
+    }
+
     /// Whether the toolbar shows its Page Up/Down controls: `toolbar.page-buttons=on|off`.
     /// Off (unset, or anything but `on` — the default): the controls stay hidden; their
     /// optional keyboard mapping remains independent and can still be enabled.
