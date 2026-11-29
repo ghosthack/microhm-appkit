@@ -289,6 +289,27 @@ final class SessionServerHostTests: XCTestCase {
         let status: StatusSessionHost = host
         XCTAssertFalse(try status.hasSession("nope"))
     }
+
+    /// Every OSC title a program writes reaches `watchTitles` as written, frame by
+    /// frame, with no capture in between; a dead home has no stream to open.
+    func testWatchTitlesStreamsEachTitleFrameAsWritten() throws {
+        let name = "mhm-title"
+        try host.newSession(name, workdir, 100, 30)
+        let titles = SvcList<String>()
+        let opened = try host.watchTitles { session, title in
+            if session == name {
+                titles.append(title)
+            }
+        }
+        let watch = try XCTUnwrap(opened)
+        defer { watch.close() }
+        XCTAssertTrue(watch.isOpen)
+        try host.sendKeys(name, #"printf '\033]0;◐ build\007'; sleep 0.2; printf '\033]0;◑ build\007'"#)
+        awaitUntil("both frames to arrive") { titles.all.contains("◑ build") }
+        XCTAssertEqual(["◐ build", "◑ build"], titles.all)
+        let dead = hermetic(SessionServerHost(SessionServerClient(home: deadHome, spawn: false)))
+        XCTAssertThrowsError(try dead.watchTitles { _, _ in }) { XCTAssertTrue($0 is SessionHostException) }
+    }
 }
 
 /// Reads a pull-style connection on its own thread until it ends.

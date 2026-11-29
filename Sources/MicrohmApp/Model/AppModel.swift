@@ -60,12 +60,18 @@ protocol SessionBackend: StatusSessionHost {
     /// backends return nil and the status poller decides.
     func fixedClassification(_ session: String) -> Classification?
 
+    /// Streams every session's OSC title as its program sets it, frame by frame (Java's
+    /// `SessionHost.watchTitles`); nil when this backend cannot stream, and then the
+    /// status poll's sampled title is all there is.
+    func watchTitles(_ onTitle: @escaping (String, String) -> Void) throws -> TitleWatch?
+
     /// The app is quitting: stop serving and hand off to the background host if needed.
     func shutdown()
 }
 
 extension SessionBackend {
     func fixedClassification(_ session: String) -> Classification? { nil }
+    func watchTitles(_ onTitle: @escaping (String, String) -> Void) throws -> TitleWatch? { nil }
 }
 
 /// The app's model: the session registry (real, from `MicrohmCore`) and the backend

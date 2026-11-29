@@ -83,7 +83,7 @@ final class SidebarCellView: NSTableCellView {
 
     func configure(_ entry: SidebarEntry, grouped: Bool, reticuleEnabled: Bool) {
         dead = entry.status == .dead
-        nameField.stringValue = entry.displayName
+        nameField.stringValue = entry.nameText
         pathField.stringValue = entry.abbreviatedPath
         pathField.isHidden = grouped
         toolTip = entry.tooltipText

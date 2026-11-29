@@ -38,6 +38,13 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, SidebarV
     private var gracefulCloser: GracefulCloser!
     private var statusPollTimer: Timer?
     private var activeTabPollTimer: Timer?
+    /// Each session's title as its harness writes it, frame by frame (see
+    /// `onLiveTitles`); the status poll's sampled title is the fallback.
+    private var liveTitles: LiveTitles!
+    /// The window title follows the selected session's live status mark, but no faster
+    /// than this: a native title-bar update per spinner frame costs more than it shows.
+    private static let windowTitleMarkMinInterval: TimeInterval = 0.25
+    private var windowTitleTimer: Timer?
     private var keyMonitor: Any?
     private var appearanceObservation: NSKeyValueObservation?
 
@@ -111,6 +118,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, SidebarV
         statusPoller = SessionStatusPoller(backend, { [background] task in background.async(execute: task) },
                                            { task in DispatchQueue.main.async(execute: task) }, SystemClock.shared)
         gracefulCloser = GracefulCloser(backend, 0.25, 10, 5)
+        liveTitles = LiveTitles(watch: { [backend = self.backend] onTitle in try backend.watchTitles(onTitle) },
+                                main: { task in DispatchQueue.main.async(execute: task) },
+                                onTitles: { [weak self] titles in self?.onLiveTitles(titles) })
 
         restoreSidebarViewSettings()
         buildContent()
@@ -139,6 +149,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, SidebarV
             DispatchQueue.main.async { self?.effectiveAppearanceChanged() }
         }
         refreshSidebar(nil)
+        liveTitles.start()
     }
 
     @available(*, unavailable)
@@ -424,7 +435,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, SidebarV
                 if previous.state != nil {
                     row.setState(previous.state, previous.stateReason)
                 }
-                row.setPaneTitle(previous.paneTitle)
+                row.carryTitleFrom(previous)
             }
             allEntries.append(row)
         }
@@ -529,7 +540,11 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, SidebarV
             window.subtitle = ""
             return
         }
-        window.title = MainWindowController.ellipsizeRight(entry.displayName, MainWindowController.windowTitleSessionMaxChars)
+        var sessionName = MainWindowController.ellipsizeRight(entry.displayName, MainWindowController.windowTitleSessionMaxChars)
+        if !entry.titleMark.isEmpty {
+            sessionName = entry.titleMark + " " + sessionName
+        }
+        window.title = sessionName
         window.subtitle = entry.abbreviatedPath
     }
 
@@ -732,13 +747,56 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, SidebarV
         let oldStatus = SidebarView.filterStatus(entry)
         let oldDisplayName = entry.displayName
         let oldState = entry.state, oldReason = entry.stateReason, oldTitle = entry.paneTitle
+        let oldTitleMark = entry.titleMark
         if result.stateConfirmed {
             entry.setState(result.classification.state, result.classification.reason)
         }
         entry.setPaneTitle(result.paneTitle)
         let changed = oldState != entry.state || oldReason != entry.stateReason || oldTitle != entry.paneTitle
+            || oldTitleMark != entry.titleMark
         if changed {
             rowChanged(entry, oldStatus: oldStatus, oldDisplayName: oldDisplayName)
+        }
+    }
+
+    /// Titles just written by harnesses (on the main thread, newest per session). A new
+    /// status mark repaints only its row; a new name may also re-sort the sidebar, as a
+    /// polled rename does. The selected session's window title follows at most every
+    /// `windowTitleMarkMinInterval`.
+    private func onLiveTitles(_ titles: [String: String]) {
+        guard !disposed else { return }
+        var resort = false
+        var selectedChanged = false
+        let selected = sidebar.selectedEntry
+        for entry in allEntries {
+            guard let title = titles[entry.sessionName], entry.status == .live else {
+                continue
+            }
+            let oldDisplayName = entry.displayName
+            let oldMark = entry.titleMark
+            entry.setLiveTitle(title)
+            if oldMark == entry.titleMark && oldDisplayName == entry.displayName {
+                continue
+            }
+            if sidebarSort == .sessionName && oldDisplayName != entry.displayName {
+                resort = true
+            } else {
+                sidebar.reload(entry)
+            }
+            if entry === selected {
+                selectedChanged = true
+            }
+        }
+        if resort {
+            rebuildVisibleSidebar(lastSelectedSessionName, activate: false)
+        }
+        if selectedChanged && windowTitleTimer == nil {
+            windowTitleTimer = Timer.scheduledTimer(withTimeInterval: MainWindowController.windowTitleMarkMinInterval,
+                                                     repeats: false) { [weak self] _ in
+                guard let self else { return }
+                self.windowTitleTimer = nil
+                self.updateWindowTitle(self.sidebar.selectedEntry)
+            }
         }
     }
 
@@ -1506,6 +1564,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, SidebarV
         disposed = true
         statusPollTimer?.invalidate()
         activeTabPollTimer?.invalidate()
+        liveTitles.stop()
+        windowTitleTimer?.invalidate()
+        windowTitleTimer = nil
         if let keyMonitor {
             NSEvent.removeMonitor(keyMonitor)
         }

@@ -48,6 +48,10 @@ final class CoreBackend: SessionBackend, @unchecked Sendable {
         try host.attachConnection(session, columns, rows)
     }
 
+    func watchTitles(_ onTitle: @escaping (String, String) -> Void) throws -> TitleWatch? {
+        try host.watchTitles(onTitle)
+    }
+
     func create(projectPath: URL, harness: HarnessType, resumeId: String?, displayName: String?,
                 firstMessage: String?, onNoResumeSyntax: @escaping () -> Void) throws -> String {
         guard let firstMessage, resumeId == nil else {
