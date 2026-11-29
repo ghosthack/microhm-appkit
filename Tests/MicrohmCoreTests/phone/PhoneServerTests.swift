@@ -152,6 +152,27 @@ final class PhoneServerTests: XCTestCase {
         XCTAssertEqual("fake png bytes", try String(contentsOf: saved, encoding: .utf8))
     }
 
+    func testATooLargeUploadGetsIts413NotADroppedConnection() throws {
+        let uploads = web.appendingPathComponent("uploads")
+        server.uploadDir = uploads
+        let big = try SvcHttp.request(server.port, "POST", "/api/upload?name=a.png",
+                                      headers: [("Cookie", PhoneServerTests.COOKIE)],
+                                      body: String(repeating: "x", count: PhoneUploads.maxBytes + 1))
+        XCTAssertEqual(413, big.status, "answered, not reset: the server reads the refused body first")
+        let kept = (try? FileManager.default.contentsOfDirectory(atPath: uploads.path)) ?? []
+        XCTAssertTrue(kept.isEmpty, "nothing kept")
+    }
+
+    func testThePageRefusesATooLargeFileAtTheServersLimit() throws {
+        let webDir = try XCTUnwrap(PhoneServer.bundledWebDir(), "bundled page")
+        let js = try String(contentsOf: webDir.appendingPathComponent("app.js"), encoding: .utf8)
+        let regex = try NSRegularExpression(pattern: #"const MAX_UPLOAD_BYTES = (\d+) \* 1024 \* 1024;"#)
+        let match = try XCTUnwrap(regex.firstMatch(in: js, range: NSRange(js.startIndex..., in: js)),
+                                  "app.js states its upload limit")
+        let mb = try XCTUnwrap(Int((js as NSString).substring(with: match.range(at: 1))))
+        XCTAssertEqual(PhoneUploads.maxBytes, mb * 1024 * 1024)
+    }
+
     func testAnUploadForASessionGoesIntoItsProjectKeptOutOfGit() throws {
         let project = web.appendingPathComponent("project")
         try FileManager.default.createDirectory(at: project, withIntermediateDirectories: true)
